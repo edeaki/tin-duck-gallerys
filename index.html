@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tin Duck Gallery</title>
+<meta name="claude:search" content="A small 2D first-person shooting gallery game. You aim and shoot moving tin ducks and gold stars for 60 seconds, reload a six-shot blaster, and avoid the cats. It looks like a fairground booth.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0}
+body{background:#18243f;color:#fff4d6;font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+canvas{width:min(100%,calc((100vh - 90px)*1.5),960px);aspect-ratio:3/2;touch-action:none;cursor:none;border-radius:6px}
+button{font:600 16px system-ui,sans-serif;padding:10px 22px;border:0;border-radius:6px;background:#ffc83d;color:#18243f;cursor:pointer}
+p{margin:0 12px;text-align:center}
+</style>
+</head>
+<body>
+<canvas id="c" width="900" height="600" tabindex="0" aria-label="Shooting gallery"></canvas>
+<button id="r">Reload (R)</button>
+<p>Click or tap to shoot. Arrow keys and Space work too. Don’t hit the cats.</p>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d');
+let state='start',t=60,score=0,ammo=6,reload=0,aim={x:450,y:300},targets=[],pops=[],kick=0,spawn=0,last=0,best=0,audio;
+const keys={},rows=[{y:190,s:.7,v:150,p:3},{y:300,s:.9,v:-120,p:2},{y:420,s:1.15,v:95,p:1}];
+try{best=+localStorage.getItem('duckBest')||0}catch(e){}
+function beep(f,d){try{audio=audio||new AudioContext();const o=audio.createOscillator(),v=audio.createGain();o.type='square';o.frequency.value=f;v.gain.value=.05;v.gain.exponentialRampToValueAtTime(.001,audio.currentTime+d);o.connect(v);v.connect(audio.destination);o.start();o.stop(audio.currentTime+d)}catch(e){}}
+function start(){state='play';t=60;score=0;ammo=6;reload=0;targets=[];pops=[];spawn=0}
+function doReload(){if(state==='play'&&!reload&&ammo<6){reload=.9;beep(180,.2)}}
+function shoot(){
+ if(state!=='play'){if(state==='start'||state==='over'&&t<-1)start();return}
+ if(reload)return;
+ if(!ammo){doReload();return}
+ ammo--;kick=1;beep(110,.12);
+ for(let i=targets.length-1;i>=0;i--){const d=targets[i];
+  if(!d.hit&&Math.hypot(aim.x-d.x,aim.y-d.y)<38*d.s){d.hit=.001;
+   const n=d.type==='cat'?-50:d.type==='star'?100:10*d.p;
+   score=Math.max(0,score+n);pops.push({x:d.x,y:d.y,n,l:1});beep(n<0?70:660,.15);return}}
+ pops.push({x:aim.x,y:aim.y,n:0,l:1})
+}
+function move(e){const b=c.getBoundingClientRect();aim.x=(e.clientX-b.left)*900/b.width;aim.y=(e.clientY-b.top)*600/b.height}
+c.onpointermove=move;
+c.onpointerdown=e=>{c.focus();move(e);shoot()};
+document.getElementById('r').onclick=doReload;
+onkeydown=e=>{if(e.key.startsWith('Arrow')||e.key===' ')e.preventDefault();keys[e.key]=1;if(e.key===' '&&!e.repeat)shoot();if(e.key.toLowerCase()==='r')doReload()};
+onkeyup=e=>keys[e.key]=0;
+function circle(x,y,r,f){g.fillStyle=f;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function text(s,x,y,size,f='#fff4d6'){g.fillStyle=f;g.font=`800 ${size}px Georgia,serif`;g.textAlign='center';g.fillText(s,x,y)}
+function poly(p,f){g.fillStyle=f;g.beginPath();p.forEach((q,i)=>g[i?'lineTo':'moveTo'](...q));g.fill()}
+function drawTarget(d){
+ g.save();g.translate(d.x,d.y);g.scale(d.s*(d.v<0?-1:1),d.s*Math.max(.08,1-d.hit*4));
+ g.fillStyle='#8a93a6';g.fillRect(-3,20,6,45);
+ if(d.type==='cat'){circle(0,0,30,'#22222a');poly([[-28,-10],[-22,-44],[-4,-28]],'#22222a');poly([[28,-10],[22,-44],[4,-28]],'#22222a');circle(-11,-4,6,'#9be564');circle(11,-4,6,'#9be564')}
+ else if(d.type==='star'){poly([...Array(10)].map((_,i)=>{const a=i*Math.PI/5,r=i%2?16:38;return[Math.sin(a)*r,-Math.cos(a)*r]}),'#ffc83d')}
+ else{g.fillStyle='#f4f1e8';g.beginPath();g.ellipse(-4,8,36,22,0,0,7);g.fill();circle(18,-16,19,'#f4f1e8');poly([[34,-20],[52,-12],[34,-7]],'#ff8a2a');circle(23,-21,3.5,'#18243f');circle(-8,8,11,'#e0483e');circle(-8,8,4,'#f4f1e8')}
+ g.restore()
+}
+function frame(now){
+ const dt=Math.min(.05,(now-last)/1000||0);last=now;
+ aim.x=Math.max(0,Math.min(900,aim.x+((keys.ArrowRight||0)-(keys.ArrowLeft||0))*450*dt));
+ aim.y=Math.max(0,Math.min(600,aim.y+((keys.ArrowDown||0)-(keys.ArrowUp||0))*450*dt));
+ if(state==='play'){
+  t-=dt;spawn-=dt;
+  if(spawn<=0){spawn=.35+t/150;const r=rows[Math.random()*3|0],k=Math.random();
+   targets.push({...r,x:r.v>0?-60:960,v:r.v*(1.6-t/100),type:k<.15?'cat':k<.23?'star':'duck',hit:0})}
+  if(reload&&(reload-=dt)<=0){reload=0;ammo=6}
+  if(t<=0){state='over';t=0;if(score>best){best=score;try{localStorage.setItem('duckBest',best)}catch(e){}}}
+ }else if(state==='over')t-=dt;
+ g.fillStyle='#2c4a7c';g.fillRect(0,0,900,600);
+ rows.forEach((r,i)=>{
+  targets.filter(d=>d.y===r.y).forEach(d=>{if(state==='play'){d.x+=d.v*dt;if(d.hit)d.hit+=dt}drawTarget(d)});
+  const y=r.y+40*r.s;g.fillStyle=['#1f8a8a','#17706f','#115a59'][i];g.fillRect(0,y,900,34);
+  for(let x=0;x<930;x+=36)circle(x,y,19,g.fillStyle)
+ });
+ targets=targets.filter(d=>d.x>-80&&d.x<980&&d.hit<.3);
+ for(let i=0;i<15;i++){g.fillStyle=i%2?'#e0483e':'#fff4d6';g.fillRect(i*60,0,60,62);circle(i*60+30,62,30,g.fillStyle)}
+ g.fillStyle='#7a4a2b';g.fillRect(0,520,900,80);
+ pops=pops.filter(p=>(p.l-=dt*1.6)>0);
+ pops.forEach(p=>p.n?text((p.n>0?'+':'')+p.n,p.x,p.y-40*(1-p.l),30,p.n>0?'#ffc83d':'#ff7468'):circle(p.x,p.y,6,'#111a30'));
+ kick=Math.max(0,kick-dt*7);
+ const gx=450+(aim.x-450)*.35,gy=600+kick*30+(reload?70:0);
+ poly([[gx+40,gy+20],[gx+170,gy+20],[450+(aim.x-450)*.55+24,gy-130],[450+(aim.x-450)*.55-4,gy-140]],'#39435c');
+ poly([[gx+75,gy+20],[gx+125,gy+20],[450+(aim.x-450)*.55+14,gy-125],[450+(aim.x-450)*.55+5,gy-128]],'#8a93a6');
+ if(kick>.5)circle(450+(aim.x-450)*.55+8,gy-148,22,'#ffc83d');
+ g.fillStyle='rgba(17,26,48,.85)';g.fillRect(12,540,400,48);
+ text('Score '+score,80,572,24);text('Time '+Math.ceil(Math.max(0,t)),205,572,24);
+ if(reload)text('Reloading',340,572,22,'#ffc83d');else if(!ammo)text('Press R',340,572,22,'#ff7468');else for(let i=0;i<ammo;i++)circle(285+i*22,564,8,'#ffc83d');
+ if(state!=='play'){g.fillStyle='rgba(17,26,48,.88)';g.fillRect(200,150,500,260);
+  text(state==='start'?'Tin Duck Gallery':'Time’s up',450,220,46,'#ffc83d');
+  text(state==='start'?'60 seconds. 6 shots per load.':'You scored '+score,450,280,28);
+  text('Best '+best,450,325,22);text('Click, tap or press Space to play',450,378,22)}
+ g.strokeStyle='#fff';g.lineWidth=3;g.beginPath();g.arc(aim.x,aim.y,18,0,7);
+ [[-28,0,-8,0],[8,0,28,0],[0,-28,0,-8],[0,8,0,28]].forEach(([a,b,d,e])=>{g.moveTo(aim.x+a,aim.y+b);g.lineTo(aim.x+d,aim.y+e)});g.stroke();
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
